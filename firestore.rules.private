@@ -1,0 +1,89 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuth()     { return request.auth != null; }
+    function staffData()  { return get(/databases/$(database)/documents/staff/$(request.auth.uid)).data; }
+    function myRole()     { return staffData().role; }
+    function isActive()   { return staffData().isActive == true; }
+    function isTeller()   { return isAuth() && isActive() && myRole() in ['teller','manager','admin']; }
+    function isManager()  { return isAuth() && isActive() && myRole() in ['manager','admin']; }
+    function isAdmin()    { return isAuth() && isActive() && myRole() == 'admin'; }
+    function isCustomer() { return isAuth() && get(/databases/$(database)/documents/customers/$(request.auth.uid)).data.status == 'active'; }
+
+    match /staff/{uid} {
+      allow read:   if isAuth() && (request.auth.uid == uid || isAdmin());
+      allow create: if isAdmin();
+      allow update: if isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isActive','role','name']);
+      allow delete: if false;
+    }
+
+    match /customers/{uid} {
+      allow read:   if isAuth() && (request.auth.uid == uid || isTeller());
+      allow create: if isManager();
+      allow update: if isAuth() && (request.auth.uid == uid || isManager()) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phone','address','city','state','pincode','updatedAt']);
+      allow delete: if false;
+    }
+
+    match /customer_applications/{uid} {
+      allow read:   if isAuth() && (request.auth.uid == uid || isManager());
+      allow create: if isAuth();
+      allow update: if isAuth() && (request.auth.uid == uid && resource.data.status == 'pending') || isManager();
+      allow delete: if false;
+    }
+
+    match /accounts/{accountId} {
+      allow read:   if isAuth() && (isTeller() || get(/databases/$(database)/documents/accounts/$(accountId)).data.customerId == request.auth.uid);
+      allow create: if isTeller();
+      allow update: if isAuth() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','status','transferLimit','updatedAt']);
+      allow delete: if false;
+    }
+
+    match /transactions/{txId} {
+      allow read:   if isAuth();
+      allow create: if isAuth();
+      allow update: if isAuth() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','completedAt','failureReason']);
+      allow delete: if false;
+    }
+
+    match /loans/{loanId} {
+      allow read:   if isAuth();
+      allow create: if isAuth();
+      allow update: if isManager() || (isAuth() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['paidEMIs','remainingAmount','paidAmount','status','closedAt']));
+      allow delete: if false;
+    }
+
+    match /loan_schedules/{docId} {
+      allow read:   if isAuth();
+      allow create: if isManager();
+      allow update: if isManager();
+      allow delete: if false;
+    }
+
+    match /kyc_requests/{kycId} {
+      allow read:   if isAuth();
+      allow create: if isAuth();
+      allow update: if isManager() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','adminNote','reviewedBy','reviewedAt']);
+      allow delete: if false;
+    }
+
+    match /notifications/{notifId} {
+      allow read:   if isAuth();
+      allow create: if isAuth();
+      allow update: if isAuth() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']);
+      allow delete: if false;
+    }
+
+    match /audit_logs/{logId} {
+      allow read:   if isManager();
+      allow create: if isAuth();
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /banks_master/{docId} {
+      allow read:   if isAuth();
+      allow write:  if isAdmin();
+    }
+  }
+}
